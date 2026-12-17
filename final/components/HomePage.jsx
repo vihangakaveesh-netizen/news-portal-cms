@@ -10,19 +10,21 @@ import HomeNavBar from "./Home-NavBar";
 export default function Dashboard() {
   const [userData, setUserData] = useState([]); 
   const [modalData, setModalData] = useState(null); 
-  const [isLoading, setIsLoading] = useState(true); 
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
 
-  
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [searchQuery, categoryFilter]);
 
   // Fetch articles from the backend
   const fetchData = async () => {
     try {
-      
-      const result = await axios(`${process.env.NEXT_PUBLIC_BACKEND_URL}/`);
-      console.log(result.data);
+      const params = new URLSearchParams({ status: "published" });
+      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (categoryFilter !== "All") params.set("category", categoryFilter);
+      const result = await axios(`${process.env.NEXT_PUBLIC_BACKEND_URL}/?${params.toString()}`);
       setUserData(result.data); // Store fetched articles
     } catch (error) {
       console.error("Something went wrong:", error);
@@ -55,7 +57,29 @@ export default function Dashboard() {
       )}
 
       <div className="p-4">
-        <h1 className="text-2xl font-bold mb-6 pt-20">Articles</h1>
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-6 pt-20">
+          <h1 className="text-2xl font-bold">Articles</h1>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              placeholder="Search articles..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="input input-bordered input-sm"
+            />
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="select select-bordered select-sm"
+            >
+              <option value="All">All Categories</option>
+              <option value="General">General</option>
+              <option value="Technology">Technology</option>
+              <option value="Business">Business</option>
+              <option value="World">World</option>
+            </select>
+          </div>
+        </div>
         
      
         {!isLoading && (

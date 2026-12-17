@@ -4,6 +4,12 @@ const cors = require('cors');
 const ArticleModel = require('./Articles');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
+const {
+  securityHeaders,
+  requestLogger,
+  createRateLimiter,
+  requireApiToken,
+} = require('./middleware');
 dotenv.config();
 
 const app = express();
@@ -33,11 +39,18 @@ const storage = new CloudinaryStorage({
 // Create Multer instance
 const upload = multer({ storage });
 
+app.use(securityHeaders);
+app.use(requestLogger);
+app.use(createRateLimiter({ maxRequests: 120, windowMs: 60_000 }));
 app.use(cors());
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'news-portal-api' });
+});
+
+app.get('/version', (_req, res) => {
+  res.json({ service: 'news-portal-api', version: '1.1.0', git_sha: process.env.GIT_SHA || 'dev' });
 });
 
 // Connect to MongoDB Databases
@@ -93,7 +106,21 @@ connectToDatabases();
 
 // Routes for Articles CRUD operations
 app.get('/', (req, res) => {
-  ArticleModel.find()
+  const { q, category, status } = req.query;
+  const filter = {};
+  if (category && category !== 'All') {
+    filter.category = category;
+  }
+  if (status && ['draft', 'in_review', 'published'].includes(status)) {
+    filter.status = status;
+  }
+  if (q && String(q).trim()) {
+    const regex = new RegExp(String(q).trim(), 'i');
+    filter.$or = [{ title: regex }, { content: regex }, { author: regex }];
+  }
+
+  ArticleModel.find(filter)
+    .sort({ timestamp: -1 })
     .then((articles) => res.json(articles))
     .catch((err) => res.status(500).json({ error: err.message }));
 });
@@ -106,15 +133,22 @@ app.get('/article/:id', (req, res) => {
 });
 
 // Create Article with Image
-app.post('/create', upload.single('image'), async (req, res) => {
-  const { title, content, author } = req.body;
+app.post('/create', requireApiToken, upload.single('image'), async (req, res) => {
+  const { title, content, author, category, status, tags } = req.body;
 
   try {
     const newArticle = new ArticleModel({
       title,
       content,
       author,
-      image: req.file ? req.file.path : null, 
+      category: category || 'General',
+      status: ['draft', 'in_review', 'published'].includes(status) ? status : 'published',
+      tags: Array.isArray(tags)
+        ? tags
+        : typeof tags === 'string'
+        ? tags.split(',').map((t) => t.trim()).filter(Boolean)
+        : [],
+      image: req.file ? req.file.path : null,
     });
 
     const savedArticle = await newArticle.save();
@@ -125,12 +159,14 @@ app.post('/create', upload.single('image'), async (req, res) => {
 });
 
 // Update Article with New Image
-app.put('/update/:id', upload.single('image'), async (req, res) => {
-  const { title, content, author } = req.body;
+app.put('/update/:id', requireApiToken, upload.single('image'), async (req, res) => {
+  const { title, content, author, category, status } = req.body;
   const updateFields = { title, content, author };
+  if (category) updateFields.category = category;
+  if (['draft', 'in_review', 'published'].includes(status)) updateFields.status = status;
 
   if (req.file) {
-    updateFields.image = req.file.path; 
+    updateFields.image = req.file.path;
   }
 
   try {
@@ -141,8 +177,34 @@ app.put('/update/:id', upload.single('image'), async (req, res) => {
   }
 });
 
+// Editorial Change Governance Transition
+app.patch('/article/:id/status', requireApiToken, async (req, res) => {
+  const { status, reviewedBy } = req.body || {};
+  if (!['draft', 'in_review', 'published'].includes(status)) {
+    return res.status(400).json({ error: 'Invalid status. Use draft, in_review, or published.' });
+  }
+
+  try {
+    const updated = await ArticleModel.findByIdAndUpdate(
+      req.params.id,
+      {
+        status,
+        reviewedBy: reviewedBy || 'Editorial Admin',
+        reviewedAt: new Date(),
+      },
+      { new: true },
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Article not found' });
+    }
+    res.status(200).json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Delete Article
-app.delete('/delete/:id', async (req, res) => {
+app.delete('/delete/:id', requireApiToken, async (req, res) => {
   const { id } = req.params;
 
   try {

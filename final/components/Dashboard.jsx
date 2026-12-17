@@ -35,6 +35,21 @@ export default function Dashboard() {
     router.push(`/edit-article/${id}`); // Use router to navigate to the edit page 
   };
 
+  // Handle editorial status governance transition
+  const handleStatusChange = async (id, nextStatus) => {
+    try {
+      const res = await axios.patch(
+        `${process.env.NEXT_PUBLIC_BACKEND_URL}/article/${id}/status`,
+        { status: nextStatus, reviewedBy: "Editorial Admin" },
+      );
+      setUserData((prev) =>
+        prev.map((a) => (a._id === id ? { ...a, status: res.data.status } : a)),
+      );
+    } catch (error) {
+      console.error("Error updating article status:", error);
+    }
+  };
+
   // Handle the delete 
   const handleDelete = async (id) => {
     const confirmDelete = window.confirm("Are you sure you want to delete this article?"); 
@@ -77,6 +92,7 @@ export default function Dashboard() {
                     <th className="bg-gray-100 p-4">Title</th>
                     <th className="bg-gray-100 p-4">Content</th>
                     <th className="bg-gray-100 p-4">Author</th>
+                    <th className="bg-gray-100 p-4">Status</th>
                     <th className="bg-gray-100 p-4">Date</th>
                     <th className="bg-gray-100 p-4">Actions</th>
                   </tr>
@@ -107,6 +123,19 @@ export default function Dashboard() {
                       </td>
                       {/* Display author */}
                       <td className="p-4">{article.author}</td>
+                      {/* Editorial governance status */}
+                      <td className="p-4">
+                        <select
+                          aria-label={`Editorial status for ${article.title}`}
+                          value={article.status || "published"}
+                          onChange={(e) => handleStatusChange(article._id, e.target.value)}
+                          className="select select-bordered select-xs"
+                        >
+                          <option value="draft">Draft</option>
+                          <option value="in_review">In Review</option>
+                          <option value="published">Published</option>
+                        </select>
+                      </td>
                       {/* Format and display article date */}
                       <td className="p-4">{new Date(article.timestamp).toLocaleDateString()}</td>
                      

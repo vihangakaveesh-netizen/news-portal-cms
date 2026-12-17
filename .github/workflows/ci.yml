@@ -34,6 +34,7 @@ jobs:
           cache-dependency-path: final 2/package-lock.json
       - run: npm ci
       - run: node --check index.js
+      - run: node --test tests/middleware.test.js
 
   frontend:
     runs-on: ubuntu-latest
