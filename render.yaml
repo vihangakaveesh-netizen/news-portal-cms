@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: news-portal-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./final 2/Dockerfile
+    dockerContext: ./final 2
+    healthCheckPath: /health
+    envVars:
+      - key: MONGO_URI_Admins
+        sync: false
+      - key: MONGO_URI_Articles
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

@@ -36,6 +36,10 @@ const upload = multer({ storage });
 app.use(cors());
 app.use(express.json());
 
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'news-portal-api' });
+});
+
 // Connect to MongoDB Databases
 async function connectToDatabases() {
   try {
