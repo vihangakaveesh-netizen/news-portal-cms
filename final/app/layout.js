@@ -2,6 +2,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "./Providers";
 import { Inter } from "next/font/google";
+import { SITE_NAME, SITE_DESCRIPTION, getSiteUrl } from "./site-config";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -16,11 +17,42 @@ const geistMono = localFont({
   weight: "100 900",
 });
 
+const OG_IMAGE = "https://flowbite.com/docs/images/logo.svg";
+
 export const metadata = {
-  title: "PulseWire",
-  description: "PulseWire",
+  metadataBase: new URL(getSiteUrl()),
+  title: {
+    default: `${SITE_NAME} | News Portal & CMS`,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: ["news portal", "CMS", "editorial workflow", "Next.js", "Express", "MongoDB", "Cloudinary"],
+  authors: [{ name: "Vihanga Kaveesh" }],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: `${SITE_NAME} | News Portal & CMS`,
+    description: SITE_DESCRIPTION,
+    url: "/",
+    locale: "en_US",
+    images: [{ url: OG_IMAGE, alt: `${SITE_NAME} logo` }],
+  },
+  twitter: {
+    card: "summary",
+    title: `${SITE_NAME} | News Portal & CMS`,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE],
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
   icons: {
-    icon: "https://flowbite.com/docs/images/logo.svg" // URL to the favicon
+    icon: OG_IMAGE, // URL to the favicon
   },
 };
 

@@ -7,6 +7,12 @@ import axios from "axios";
 import Image from "next/image"; 
 import { useRouter } from "next/navigation"; 
 
+// Format a review timestamp; returns "Unknown date" for invalid values.
+function formatReviewDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleString();
+}
+
 export default function Dashboard() {
 
   const [userData, setUserData] = useState([]); 
@@ -43,7 +49,16 @@ export default function Dashboard() {
         { status: nextStatus, reviewedBy: "Editorial Admin" },
       );
       setUserData((prev) =>
-        prev.map((a) => (a._id === id ? { ...a, status: res.data.status } : a)),
+        prev.map((a) =>
+          a._id === id
+            ? {
+                ...a,
+                status: res.data.status,
+                reviewedBy: res.data.reviewedBy,
+                reviewedAt: res.data.reviewedAt,
+              }
+            : a,
+        ),
       );
     } catch (error) {
       console.error("Error updating article status:", error);
@@ -135,6 +150,20 @@ export default function Dashboard() {
                           <option value="in_review">In Review</option>
                           <option value="published">Published</option>
                         </select>
+                        {/* Governance badge: who reviewed the article and when */}
+                        {article.reviewedBy && article.reviewedAt ? (
+                          <div
+                            className="mt-2 inline-flex flex-col rounded-md border border-green-300 bg-green-50 px-2 py-1 text-xs text-green-800"
+                            title={`Reviewed by ${article.reviewedBy} on ${formatReviewDate(article.reviewedAt)}`}
+                          >
+                            <span className="font-semibold">Reviewed by {article.reviewedBy}</span>
+                            <span>{formatReviewDate(article.reviewedAt)}</span>
+                          </div>
+                        ) : (
+                          <div className="mt-2 inline-flex rounded-md border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-600">
+                            Not yet reviewed
+                          </div>
+                        )}
                       </td>
                       {/* Format and display article date */}
                       <td className="p-4">{new Date(article.timestamp).toLocaleDateString()}</td>
