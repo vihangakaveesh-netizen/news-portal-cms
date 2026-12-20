@@ -1,0 +1,529 @@
+{
+  "info": {
+    "name": "News Portal CMS - API & Editorial Workflow",
+    "description": "Contract tests for the Express API in `final 2/`. Run in order: it creates a draft article, checks that drafts stay out of the published feed, walks the editorial workflow draft -> in_review -> published, verifies search and category filters, and deletes the article.\n\nVariables: baseUrl (default http://localhost:5000), cmsApiToken (CMS_API_TOKEN; leave empty if the API runs without one, in which case the 401 check is skipped).\n\nNewman: npx newman run postman/news-portal.postman_collection.json --env-var \"baseUrl=http://localhost:5000\"",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "cmsApiToken", "value": "" },
+    { "key": "articleId", "value": "" },
+    { "key": "articleTitle", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Observability",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('news-portal-api is ok', function () {",
+                  "  var j = pm.response.json();",
+                  "  pm.expect(j.status).to.eql('ok');",
+                  "  pm.expect(j.service).to.eql('news-portal-api');",
+                  "});",
+                  "pm.test('X-Request-ID and security headers', function () {",
+                  "  pm.expect(pm.response.headers.get('X-Request-ID')).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "  pm.expect(pm.response.headers.get('Referrer-Policy')).to.eql('strict-origin-when-cross-origin');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] }
+          }
+        },
+        {
+          "name": "GET /version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('service, semver and git_sha', function () {",
+                  "  var j = pm.response.json();",
+                  "  pm.expect(j.service).to.eql('news-portal-api');",
+                  "  pm.expect(j.version).to.match(/^\\d+\\.\\d+\\.\\d+$/);",
+                  "  pm.expect(j).to.have.property('git_sha');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/version", "host": ["{{baseUrl}}"], "path": ["version"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Authoring",
+      "item": [
+        {
+          "name": "Write without valid CMS token is rejected (401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('cmsApiToken') && !pm.environment.get('cmsApiToken')) { console.warn('cmsApiToken not set; API write routes are open, skipping 401 check.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer wrong-token" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Should not be created\",\n  \"content\": \"x\",\n  \"author\": \"x\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/create", "host": ["{{baseUrl}}"], "path": ["create"] }
+          }
+        },
+        {
+          "name": "POST /create (draft article)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('articleTitle', 'Postman QA ' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', function () { pm.response.to.have.status(201); });",
+                  "var j = pm.response.json();",
+                  "pm.test('stored as draft in Technology with parsed tags', function () {",
+                  "  pm.expect(j._id).to.match(/^[0-9a-f]{24}$/);",
+                  "  pm.expect(j.status).to.eql('draft');",
+                  "  pm.expect(j.category).to.eql('Technology');",
+                  "  pm.expect(j.tags).to.eql(['qa', 'postman']);",
+                  "  pm.expect(j.reviewedBy).to.eql(null);",
+                  "});",
+                  "if (j._id) { pm.collectionVariables.set('articleId', j._id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{articleTitle}}\",\n  \"content\": \"<p>Automated editorial workflow check created by the Postman suite.</p>\",\n  \"author\": \"Postman Bot\",\n  \"category\": \"Technology\",\n  \"status\": \"draft\",\n  \"tags\": \"qa, postman\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/create", "host": ["{{baseUrl}}"], "path": ["create"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Public Feed, Search & Filters",
+      "item": [
+        {
+          "name": "GET / (all articles, newest first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var list = pm.response.json();",
+                  "pm.test('returns an array', function () { pm.expect(list).to.be.an('array'); });",
+                  "pm.test('sorted by timestamp descending', function () {",
+                  "  for (var i = 1; i < list.length; i++) {",
+                  "    pm.expect(new Date(list[i - 1].timestamp).getTime()).to.be.at.least(new Date(list[i].timestamp).getTime());",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/", "host": ["{{baseUrl}}"], "path": [""] }
+          }
+        },
+        {
+          "name": "GET /?status=published excludes the draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var list = pm.response.json();",
+                  "pm.test('every article is published', function () {",
+                  "  list.forEach(function (a) { pm.expect(a.status).to.eql('published'); });",
+                  "});",
+                  "pm.test('draft is not in the published feed', function () {",
+                  "  var ids = list.map(function (a) { return a._id; });",
+                  "  pm.expect(ids).to.not.include(pm.collectionVariables.get('articleId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/?status=published",
+              "host": ["{{baseUrl}}"],
+              "path": [""],
+              "query": [ { "key": "status", "value": "published" } ]
+            }
+          }
+        },
+        {
+          "name": "GET /?q= (search by title)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('search finds exactly the test article', function () {",
+                  "  var list = pm.response.json();",
+                  "  pm.expect(list).to.have.lengthOf(1);",
+                  "  pm.expect(list[0]._id).to.eql(pm.collectionVariables.get('articleId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/?q={{articleTitle}}",
+              "host": ["{{baseUrl}}"],
+              "path": [""],
+              "query": [ { "key": "q", "value": "{{articleTitle}}" } ]
+            }
+          }
+        },
+        {
+          "name": "GET /?category=Technology",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var list = pm.response.json();",
+                  "pm.test('every article is in Technology', function () {",
+                  "  list.forEach(function (a) { pm.expect(a.category).to.eql('Technology'); });",
+                  "});",
+                  "pm.test('includes the test article', function () {",
+                  "  pm.expect(list.map(function (a) { return a._id; })).to.include(pm.collectionVariables.get('articleId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/?category=Technology",
+              "host": ["{{baseUrl}}"],
+              "path": [""],
+              "query": [ { "key": "category", "value": "Technology" } ]
+            }
+          }
+        },
+        {
+          "name": "Unknown status filter is ignored (returns all)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('filter not applied, test draft still listed', function () {",
+                  "  pm.expect(pm.response.json().map(function (a) { return a._id; })).to.include(pm.collectionVariables.get('articleId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/?status=archived&q={{articleTitle}}",
+              "host": ["{{baseUrl}}"],
+              "path": [""],
+              "query": [
+                { "key": "status", "value": "archived" },
+                { "key": "q", "value": "{{articleTitle}}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Editorial Status Workflow",
+      "item": [
+        {
+          "name": "PATCH status -> in_review",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var j = pm.response.json();",
+                  "pm.test('moved to in_review with reviewer stamp', function () {",
+                  "  pm.expect(j.status).to.eql('in_review');",
+                  "  pm.expect(j.reviewedBy).to.eql('Postman QA Editor');",
+                  "  pm.expect(new Date(j.reviewedAt).getTime()).to.be.closeTo(Date.now(), 120000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"in_review\",\n  \"reviewedBy\": \"Postman QA Editor\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/article/{{articleId}}/status", "host": ["{{baseUrl}}"], "path": ["article", "{{articleId}}", "status"] }
+          }
+        },
+        {
+          "name": "Invalid status is rejected (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('error lists valid states', function () { pm.expect(pm.response.json().error).to.include('draft, in_review, or published'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"archived\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/article/{{articleId}}/status", "host": ["{{baseUrl}}"], "path": ["article", "{{articleId}}", "status"] }
+          }
+        },
+        {
+          "name": "Unknown article returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('error message', function () { pm.expect(pm.response.json().error).to.eql('Article not found'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/article/000000000000000000000000/status", "host": ["{{baseUrl}}"], "path": ["article", "000000000000000000000000", "status"] }
+          }
+        },
+        {
+          "name": "PATCH status -> published",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('published with reviewer stamp', function () {",
+                  "  var j = pm.response.json();",
+                  "  pm.expect(j.status).to.eql('published');",
+                  "  pm.expect(j.reviewedBy).to.eql('Postman QA Editor');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\",\n  \"reviewedBy\": \"Postman QA Editor\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/article/{{articleId}}/status", "host": ["{{baseUrl}}"], "path": ["article", "{{articleId}}", "status"] }
+          }
+        },
+        {
+          "name": "Published article now appears in the published feed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('article listed as published', function () {",
+                  "  var list = pm.response.json();",
+                  "  pm.expect(list).to.have.lengthOf(1);",
+                  "  pm.expect(list[0]._id).to.eql(pm.collectionVariables.get('articleId'));",
+                  "  pm.expect(list[0].status).to.eql('published');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/?status=published&q={{articleTitle}}",
+              "host": ["{{baseUrl}}"],
+              "path": [""],
+              "query": [
+                { "key": "status", "value": "published" },
+                { "key": "q", "value": "{{articleTitle}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /article/:id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('full article with workflow fields', function () {",
+                  "  var j = pm.response.json();",
+                  "  pm.expect(j.title).to.eql(pm.collectionVariables.get('articleTitle'));",
+                  "  pm.expect(j.author).to.eql('Postman Bot');",
+                  "  pm.expect(j.status).to.eql('published');",
+                  "  pm.expect(j.reviewedAt).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/article/{{articleId}}", "host": ["{{baseUrl}}"], "path": ["article", "{{articleId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Cleanup",
+      "item": [
+        {
+          "name": "DELETE /delete/:id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('deleted the test article', function () {",
+                  "  var j = pm.response.json();",
+                  "  pm.expect(j.message).to.eql('Article deleted');",
+                  "  pm.expect(j.article._id).to.eql(pm.collectionVariables.get('articleId'));",
+                  "});",
+                  "pm.collectionVariables.set('articleId', '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [ { "key": "Authorization", "value": "Bearer {{cmsApiToken}}" } ],
+            "body": { "mode": "raw", "raw": "" },
+            "url": { "raw": "{{baseUrl}}/delete/{{articleId}}", "host": ["{{baseUrl}}"], "path": ["delete", "{{articleId}}"] }
+          }
+        }
+      ]
+    }
+  ]
+}
