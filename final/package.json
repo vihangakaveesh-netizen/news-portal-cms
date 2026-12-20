@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@heroicons/react": "^1.0.6",
-    "@tiptap/extension-bullet-list": "^2.10.2",
+    "@tiptap/extension-bullet-list": "^3.35.2",
     "@tiptap/extension-ordered-list": "^2.10.2",
     "@tiptap/extension-text-align": "^2.10.2",
     "@tiptap/extension-underline": "^2.10.2",
