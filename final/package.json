@@ -28,7 +28,7 @@
     "react-icons": "^5.3.0"
   },
   "devDependencies": {
-    "autoprefixer": "^10.4.20",
+    "autoprefixer": "^10.7.1",
     "axios": "^1.7.7",
     "daisyui": "^4.12.14",
     "eslint": "^8",
